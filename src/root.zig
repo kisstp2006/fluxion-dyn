@@ -157,7 +157,7 @@ test "the pieces compose" {
     // describe some of what it exports, and load that description.
     if (backend == .none) return error.SkipZigTest;
 
-    const Exports = switch (@import("builtin").os.tag) {
+    const Exports = switch (@import("builtin").target.os.tag) {
         .windows => struct {
             GetTickCount64: *const fn () callconv(system) u64,
             GetCurrentProcessId: *const fn () callconv(system) u32,
@@ -174,7 +174,7 @@ test "the pieces compose" {
         },
     };
 
-    const name = switch (@import("builtin").os.tag) {
+    const name = switch (@import("builtin").target.os.tag) {
         .windows => "kernel32.dll",
         .macos, .ios, .tvos, .watchos, .visionos => "libSystem.B.dylib",
         else => "libc.so.6",
@@ -187,7 +187,7 @@ test "the pieces compose" {
     try testing.expectEqual(@as(?[:0]const u8, null), lib.firstMissing(Exports));
 
     const exports = try lib.bind(Exports);
-    switch (@import("builtin").os.tag) {
+    switch (@import("builtin").target.os.tag) {
         .windows => {
             try testing.expect(exports.GetTickCount64() > 0);
             try testing.expect(exports.GetCurrentProcessId() != 0);
@@ -209,7 +209,7 @@ test "a table that wants more than the machine has" {
         ThisWasNeverAnExport: *const fn () callconv(system) u64,
     };
 
-    const name = switch (@import("builtin").os.tag) {
+    const name = switch (@import("builtin").target.os.tag) {
         .windows => "kernel32.dll",
         .macos, .ios, .tvos, .watchos, .visionos => "libSystem.B.dylib",
         else => "libc.so.6",

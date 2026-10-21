@@ -19,7 +19,7 @@ const dyn = @import("fluxion_dyn");
 /// Something every process on this platform already has, and a couple of
 /// things it exports. The point of the demo is not these names - it is that
 /// the program asks for them instead of linking them.
-const host = switch (builtin.os.tag) {
+const host = switch (builtin.target.os.tag) {
     .windows => .{
         .library = "kernel32.dll",
         .ticks = "GetTickCount64",
@@ -37,7 +37,7 @@ const host = switch (builtin.os.tag) {
 /// The three graphics APIs nobody links against, under the names this platform
 /// keeps them by, and the one symbol that says the file is what it claims.
 const graphics: []const struct { api: []const u8, names: []const [:0]const u8, entry: [:0]const u8 } =
-    switch (builtin.os.tag) {
+    switch (builtin.target.os.tag) {
         .windows => &.{
             .{ .api = "Direct3D 12", .names = &.{"d3d12.dll"}, .entry = "D3D12CreateDevice" },
             .{ .api = "Direct3D 11", .names = &.{"d3d11.dll"}, .entry = "D3D11CreateDevice" },
@@ -167,7 +167,7 @@ pub fn main(init: std.process.Init) !void {
 }
 
 /// A few of the host library's exports, in the three shapes a field can take.
-const Exports = switch (builtin.os.tag) {
+const Exports = switch (builtin.target.os.tag) {
     .windows => struct {
         /// Required: this program will not run without it.
         GetCurrentProcessId: *const fn () callconv(dyn.system) u32,
@@ -192,12 +192,12 @@ const Exports = switch (builtin.os.tag) {
 
 /// The two fields worth pointing at afterwards, named here so the printing
 /// above does not need a switch of its own.
-const optional_field = switch (builtin.os.tag) {
+const optional_field = switch (builtin.target.os.tag) {
     .windows => "GetSystemTimePreciseAsFileTime",
     else => "gettid",
 };
 
-const probe_field = switch (builtin.os.tag) {
+const probe_field = switch (builtin.target.os.tag) {
     .windows => "CreateFileW",
     else => "abort",
 };

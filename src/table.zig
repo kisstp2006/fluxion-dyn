@@ -43,6 +43,7 @@
 //! `vkGetInstanceProcAddr` holding its instance.
 
 const std = @import("std");
+const fx_meta = @import("fx_meta.zig");
 const testing = std.testing;
 
 const resolver = @import("resolver.zig");
@@ -154,7 +155,7 @@ pub fn tryLoad(table: anytype, from: anytype, comptime naming: Naming) Status {
     const Table = Pointee(@TypeOf(table));
     comptime validate(Table);
 
-    const fields = @typeInfo(Table).@"struct".fields;
+    const fields = fx_meta.structFields(@typeInfo(Table).@"struct");
     var status: Status = .{ .requested = fields.len };
 
     inline for (fields) |field| {
@@ -206,7 +207,7 @@ pub fn firstMissing(comptime Table: type, from: anytype) ?[:0]const u8 {
 pub fn firstMissingWith(comptime Table: type, from: anytype, comptime naming: Naming) ?[:0]const u8 {
     comptime validate(Table);
 
-    inline for (@typeInfo(Table).@"struct".fields) |field| {
+    inline for (fx_meta.structFields(@typeInfo(Table).@"struct")) |field| {
         if (comptime @typeInfo(field.type) != .optional) {
             const wanted = comptime candidatesFor(Table, field.name, naming);
             var found = false;
@@ -277,7 +278,7 @@ pub fn namesWith(comptime Table: type, comptime naming: Naming) []const [:0]cons
         @setEvalBranchQuota(100_000);
         validate(Table);
         var list: []const [:0]const u8 = &.{};
-        for (@typeInfo(Table).@"struct".fields) |field| {
+        for (fx_meta.structFields(@typeInfo(Table).@"struct")) |field| {
             list = list ++ [_][:0]const u8{symbolName(field.name, naming)};
         }
         return list;
@@ -286,7 +287,7 @@ pub fn namesWith(comptime Table: type, comptime naming: Naming) []const [:0]cons
 
 /// How many entry points a table has.
 pub fn count(comptime Table: type) usize {
-    return @typeInfo(Table).@"struct".fields.len;
+    return fx_meta.structFields(@typeInfo(Table).@"struct").len;
 }
 
 /// How many of them are optional - the width of the gap between the version a
@@ -294,7 +295,7 @@ pub fn count(comptime Table: type) usize {
 pub fn optionalCount(comptime Table: type) usize {
     comptime {
         var n: usize = 0;
-        for (@typeInfo(Table).@"struct".fields) |field| {
+        for (fx_meta.structFields(@typeInfo(Table).@"struct")) |field| {
             if (@typeInfo(field.type) == .optional) n += 1;
         }
         return n;
@@ -353,7 +354,7 @@ fn namingOf(comptime Table: type) Naming {
 /// passing the table itself.
 fn Pointee(comptime T: type) type {
     const info = @typeInfo(T);
-    if (info != .pointer or info.pointer.size != .one or info.pointer.is_const) {
+    if (info != .pointer or info.pointer.size != .one or info.pointer.attrs.@"const") {
         @compileError("fluxion-dyn: load wants a mutable pointer to the table (`&api`), not " ++
             @typeName(T));
     }
@@ -378,7 +379,7 @@ fn validate(comptime Table: type) void {
             "fluxion-dyn: an entry point table must be a struct, not " ++ @typeName(Table),
         );
 
-        for (info.@"struct".fields) |field| {
+        for (fx_meta.structFields(info.@"struct")) |field| {
             const inner = EntryType(field.type);
             const ok = switch (@typeInfo(inner)) {
                 .pointer => |pointer| pointer.size == .one and
@@ -631,7 +632,7 @@ test "the status prints as one line for a startup log" {
     const status = tryLoad(&api, &fake, Basic.naming);
     try testing.expectEqualStrings(
         "1/3 loaded, 1 optional absent, 1 required missing, first glGetError",
-        try std.fmt.bufPrint(&buf, "{f}", .{status}),
+        try std.mem.print(&buf, "{f}", .{status}),
     );
 }
 

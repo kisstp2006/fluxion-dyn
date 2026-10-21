@@ -1,7 +1,7 @@
 # Fluxion Dyn
 
 Shared libraries found at run time, and their entry points turned into a struct
-of function pointers. For Zig 0.16.
+of function pointers. For Zig 0.17.
 
 | Module | What it is |
 | --- | --- |
@@ -352,7 +352,7 @@ says nothing about the code under test.
 
 ## Requirements
 
-Zig 0.16.0.
+Zig 0.17.0.
 
 ## License
 

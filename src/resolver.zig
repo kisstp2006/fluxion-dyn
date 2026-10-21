@@ -39,7 +39,7 @@ pub const Proc = *const fn () callconv(.c) void;
 /// On 64-bit Windows the two are the same, so this only starts to matter on a
 /// 32-bit build - which is exactly when nobody is testing. Declare tables with
 /// it rather than `.c` when the API being loaded is the platform's own.
-pub const system: std.builtin.CallingConvention = if (builtin.os.tag == .windows)
+pub const system: std.lang.CallingConvention = if (builtin.target.os.tag == .windows)
     .winapi
 else
     .c;

@@ -72,7 +72,7 @@ pub const Backend = enum {
 /// Which one this build got. The `.posix` list is the list `std.DynLib`
 /// supports; anything outside it is `.none` rather than a compile error, so
 /// that a cross-platform build matrix still builds.
-pub const backend: Backend = switch (builtin.os.tag) {
+pub const backend: Backend = switch (builtin.target.os.tag) {
     .windows => .windows,
     .linux,
     .driverkit,
@@ -339,7 +339,7 @@ extern "kernel32" fn FreeLibrary(
 
 /// A library every process on this platform already has, and one symbol it
 /// certainly exports.
-const known = switch (builtin.os.tag) {
+const known = switch (builtin.target.os.tag) {
     .windows => .{ .name = "kernel32.dll", .symbol = "GetTickCount64" },
     .macos, .ios, .tvos, .watchos, .visionos => .{ .name = "libSystem.B.dylib", .symbol = "getpid" },
     else => .{ .name = "libc.so.6", .symbol = "getpid" },
@@ -393,7 +393,7 @@ test "openSystem refuses anything that is not a bare name" {
     try testing.expectError(error.InvalidName, Library.openSystem("/usr/lib/libc.so.6"));
     try testing.expectError(error.InvalidName, Library.openSystem("sub/libc.so.6"));
     try testing.expectError(error.InvalidName, Library.openSystem(""));
-    try testing.expectError(error.InvalidName, Library.openSystem("x" ** (max_name_len + 1)));
+    try testing.expectError(error.InvalidName, Library.openSystem(&@as([max_name_len + 1:0]u8, @splat('x'))));
 }
 
 test "a path too long to convert is refused rather than truncated" {
@@ -403,8 +403,8 @@ test "a path too long to convert is refused rather than truncated" {
 
     // The buffer holds the path and a terminator, so the longest that fits is
     // one shorter than the buffer - and one past that is refused.
-    try testing.expectError(error.NameTooLong, Library.open("x" ** max_path_len));
-    try testing.expectError(error.LibraryNotFound, Library.open("x" ** (max_path_len - 1)));
+    try testing.expectError(error.NameTooLong, Library.open(&@as([max_path_len:0]u8, @splat('x'))));
+    try testing.expectError(error.LibraryNotFound, Library.open(&@as([max_path_len - 1:0]u8, @splat('x'))));
 }
 
 test "the module is shared and counted" {
