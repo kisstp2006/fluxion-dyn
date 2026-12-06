@@ -47,7 +47,7 @@
 //! &lib)` reads a whole table straight out of the export table, and `Chain`
 //! puts one behind a context's `getProcAddress`.
 //!
-//! **All of it is the C core's** (`native/fluxion_dyn.c`, `fluxion_dyn.h`),
+//! **All of it is the C core's** (`fluxion_dyn.c`, `fluxion_dyn.h`),
 //! which C, C3 and C# reach as well: a `Library.handle` is the C core's
 //! `fx_dyn_handle`, so one can be opened here and used there.
 //!

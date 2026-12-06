@@ -5,7 +5,7 @@
 /* Fluxion Dyn - shared libraries found at run time, and their entry points
  * turned into tables of function pointers.
  *
- * C11, one translation unit (native/fluxion_dyn.c). Nothing here allocates.
+ * C11, one translation unit (Implementation/fluxion_dyn.c). Nothing here allocates.
  *
  *     fx_dyn_handle lib;
  *     if (fx_dyn_open_system("vulkan-1.dll", &lib) != FX_DYN_OK) return;  // not installed

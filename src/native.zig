@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: CC0-1.0
 
-//! The C core's API, as `include/fluxion_dyn.h` declares it. `library`,
+//! The C core's API, as `fluxion_dyn.h` declares it. `library`,
 //! `resolver` and `table` are the Zig API over it.
 
 const resolver = @import("resolver.zig");

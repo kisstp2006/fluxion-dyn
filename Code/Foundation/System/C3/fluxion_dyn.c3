@@ -3,11 +3,11 @@
 <*
  Fluxion Dyn for C3: shared libraries found at run time, and their entry
  points turned into tables of function pointers. A thin module over the C
- core (include/fluxion_dyn.h), linked as `fluxion_dyn` (shared) or
+ core (../fluxion_dyn.h), linked as `fluxion_dyn` (shared) or
  `fluxion_dyn_static`.
 
  ```c3
- import fluxion::dyn;
+ import fluxion::foundation::dyn;
 
  Library? vulkan = dyn::open_system("vulkan-1.dll");
  if (catch vulkan) return; // not installed: an answer, not a crash
@@ -19,7 +19,7 @@
  `fx_dyn_load_fields`, ...), for code that shares handles and resolvers with
  C or with the Zig and C# bindings.
 *>
-module fluxion::dyn;
+module fluxion::foundation::dyn;
 
 // --- The C ABI -------------------------------------------------------------
 

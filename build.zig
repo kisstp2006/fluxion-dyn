@@ -15,7 +15,8 @@ pub fn build(b: *std.Build) void {
 
     // The importable module. Consumers do:
     //   const dyn = @import("fluxion_dyn");
-    // The Zig API is over the C core (native/fluxion_dyn.c), which is always
+    // The Zig API is over the C core
+    // (Code/Foundation/System/Implementation/fluxion_dyn.c), which is always
     // built optimised, a Debug build included: it is the platform's loader
     // and a few loops, and a debug build of it says nothing anyone wants.
     const mod = b.addModule("fluxion_dyn", .{
@@ -98,7 +99,7 @@ pub fn build(b: *std.Build) void {
     const c_optimize: std.lang.Optimize = if (optimize == .debug) .fast else optimize;
     const static = b.addLibrary(.{ .name = "fluxion_dyn_static", .linkage = .static, .root_module = cModule(b, target, c_optimize, false) });
     const shared = b.addLibrary(.{ .name = "fluxion_dyn", .linkage = .dynamic, .root_module = cModule(b, target, c_optimize, true) });
-    shared.installHeader(b.path("include/fluxion_dyn.h"), "fluxion_dyn.h");
+    shared.installHeader(b.path("Code/Foundation/System/fluxion_dyn.h"), "fluxion_dyn.h");
     const install_shared = b.addInstallArtifact(shared, .{});
     const install_static = b.addInstallArtifact(static, .{});
     const native_step = b.step("native", "Build the C core as a shared and a static library");
@@ -107,8 +108,8 @@ pub fn build(b: *std.Build) void {
 
     // zig build test-native: the C API from C, against the static library.
     const c_test_mod = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
-    c_test_mod.addIncludePath(b.path("include"));
-    c_test_mod.addCSourceFile(.{ .file = b.path("tests/native_c.c"), .flags = &c_flags });
+    c_test_mod.addIncludePath(b.path("Code/Foundation/System"));
+    c_test_mod.addCSourceFile(.{ .file = b.path("UnitTests/FoundationTest/System/native_c.c"), .flags = &c_flags });
     c_test_mod.linkLibrary(static);
     const c_tests = b.addExecutable(.{ .name = "fluxion-dyn-c-tests", .root_module = c_test_mod });
     const native_tests = b.step("test-native", "Run the C API tests");
@@ -137,7 +138,7 @@ pub fn build(b: *std.Build) void {
     // run against it (.NET 10).
     const dotnet = b.option([]const u8, "dotnet", "Path to the .NET SDK executable") orelse "dotnet";
     const managed = b.addSystemCommand(&.{ dotnet, "run", "--project" });
-    managed.addFileArg(b.path("managed/Fluxion.Dyn.Tests/Fluxion.Dyn.Tests.csproj"));
+    managed.addFileArg(b.path("UnitTests/FoundationTest/System/Fluxion.Dyn.Tests/Fluxion.Dyn.Tests.csproj"));
     managed.addArgs(&.{ "--configuration", "Release" });
     managed.addDirectoryArg2(.{ .relative = .{ .base = if (target.result.os.tag == .windows) .install_bin else .install_lib } }, .{ .prefix = "--property:FluxionDynNativeDir=" });
     managed.step.dependOn(&install_shared.step);
@@ -148,8 +149,8 @@ pub fn build(b: *std.Build) void {
     // the working directory there; against the static one elsewhere.
     const c3c = b.option([]const u8, "c3c", "Path to the C3 compiler") orelse "c3c";
     const c3 = b.addSystemCommand(&.{ c3c, "compile-test" });
-    c3.addFileArg(b.path("c3/fluxion_dyn.c3"));
-    c3.addFileArg(b.path("c3/tests/dyn_tests.c3"));
+    c3.addFileArg(b.path("Code/Foundation/System/C3/fluxion_dyn.c3"));
+    c3.addFileArg(b.path("UnitTests/FoundationTest/System/dyn_tests.c3"));
     const windows = target.result.os.tag == .windows;
     const linked = if (windows) shared else static;
     const linked_dir = linked.getEmittedBin().dirname();
@@ -202,12 +203,12 @@ fn hasLoader(target: std.Build.ResolvedTarget) enum { windows, posix, none } {
 /// optimised whatever `mod` is: the flags after Zig's own win.
 fn addCore(b: *std.Build, mod: *std.Build.Module, target: std.Build.ResolvedTarget) void {
     const loader = hasLoader(target);
-    mod.addIncludePath(b.path("include"));
+    mod.addIncludePath(b.path("Code/Foundation/System"));
     var flags: std.ArrayList([]const u8) = .empty;
     flags.appendSlice(b.allocator, &c_flags) catch @panic("OOM");
     flags.appendSlice(b.allocator, &optimised_c_flags) catch @panic("OOM");
     if (loader == .none) flags.append(b.allocator, "-DFX_DYN_NO_LOADER") catch @panic("OOM");
-    mod.addCSourceFile(.{ .file = b.path("native/fluxion_dyn.c"), .flags = flags.items });
+    mod.addCSourceFile(.{ .file = b.path("Code/Foundation/System/Implementation/fluxion_dyn.c"), .flags = flags.items });
     switch (loader) {
         // dlopen is the C library's, and on older glibc libdl's: linking libc
         // brings in whichever this one has.
@@ -230,11 +231,11 @@ fn cModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.O
         .pic = if (target.result.cpu.arch.isWasm()) null else true,
     });
     if (loader == .windows) m.linkSystemLibrary("kernel32", .{});
-    m.addIncludePath(b.path("include"));
+    m.addIncludePath(b.path("Code/Foundation/System"));
     var flags: std.ArrayList([]const u8) = .empty;
     flags.appendSlice(b.allocator, &c_flags) catch @panic("OOM");
     if (shared) flags.appendSlice(b.allocator, &.{ "-DFX_DYN_SHARED", "-DFX_DYN_BUILD" }) catch @panic("OOM");
     if (loader == .none) flags.append(b.allocator, "-DFX_DYN_NO_LOADER") catch @panic("OOM");
-    m.addCSourceFile(.{ .file = b.path("native/fluxion_dyn.c"), .flags = flags.items });
+    m.addCSourceFile(.{ .file = b.path("Code/Foundation/System/Implementation/fluxion_dyn.c"), .flags = flags.items });
     return m;
 }

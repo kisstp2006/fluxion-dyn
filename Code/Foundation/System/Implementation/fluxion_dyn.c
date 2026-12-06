@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: CC0-1.0 */
 
-/* Fluxion Dyn's C core. See include/fluxion_dyn.h.
+/* Fluxion Dyn's C core. See ../fluxion_dyn.h.
  *
  * Three backends, picked here at compile time:
  *

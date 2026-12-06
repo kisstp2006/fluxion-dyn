@@ -1,4 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- What a project under Managed/ gets from its Directory.Build.targets. -->
+  <Import Project="../../../../Code/Foundation/System/Managed/Directory.Build.targets" />
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
@@ -8,6 +10,6 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../Fluxion.Dyn/Fluxion.Dyn.csproj" />
+    <ProjectReference Include="../../../../Code/Foundation/System/Managed/Fluxion.Dyn/Fluxion.Dyn.csproj" />
   </ItemGroup>
 </Project>

@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <FluxionDynRuntimeDir Condition="'$(FluxionDynRuntimeDir)' == '' and Exists('$(MSBuildThisFileDirectory)../runtimes')">$(MSBuildThisFileDirectory)../runtimes</FluxionDynRuntimeDir>
-    <FluxionDynRuntimeDir Condition="'$(FluxionDynRuntimeDir)' == ''">$(MSBuildThisFileDirectory)../../../zig-out/runtimes</FluxionDynRuntimeDir>
+    <FluxionDynRuntimeDir Condition="'$(FluxionDynRuntimeDir)' == ''">$(MSBuildThisFileDirectory)../../../../../../zig-out/runtimes</FluxionDynRuntimeDir>
   </PropertyGroup>
   <ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'android'">
     <AndroidNativeLibrary Include="$(FluxionDynRuntimeDir)/android-arm64/native/libfluxion_dyn.so" Abi="arm64-v8a" Condition="Exists('$(FluxionDynRuntimeDir)/android-arm64/native/libfluxion_dyn.so')" />

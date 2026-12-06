@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: CC0-1.0
 
 // The C3 module against the C core: `zig build test-c3`, or
-//   c3c compile-test c3/fluxion_dyn.c3 c3/tests/dyn_tests.c3 -L zig-out/lib -l fluxion_dyn
-module fluxion::dyn::tests;
+//   c3c compile-test Code/Foundation/System/C3/fluxion_dyn.c3 \n//     UnitTests/FoundationTest/System/dyn_tests.c3 -L zig-out/lib -l fluxion_dyn
+module fluxion::foundation::dyn::tests;
 
-import fluxion::dyn;
+import fluxion::foundation::dyn;
 
 const ZString KNOWN @feat(WIN32) = "kernel32.dll";
 const ZString KNOWN @feat(DARWIN) = "libSystem.B.dylib";
@@ -29,9 +29,9 @@ fn dyn::Proc fake_resolve(void* context, ZString name)
 }
 
 // The tests: everything below is one, and nothing above is.
-module fluxion::dyn::tests @test;
+module fluxion::foundation::dyn::tests @test;
 
-import fluxion::dyn;
+import fluxion::foundation::dyn;
 
 fn void abi_and_backend()
 {

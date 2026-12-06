@@ -9,10 +9,10 @@
     <PackageId>Fluxion.Dyn</PackageId>
     <Version>0.3.0</Version>
     <Description>C# API for the Fluxion Dyn C core: shared libraries opened at run time, probed without loading twice, and tables of entry points filled by name.</Description>
-    <FluxionDynRuntimeDir Condition="'$(FluxionDynRuntimeDir)' == ''">$(MSBuildThisFileDirectory)../../zig-out/runtimes</FluxionDynRuntimeDir>
+    <FluxionDynRuntimeDir Condition="'$(FluxionDynRuntimeDir)' == ''">$(MSBuildThisFileDirectory)../../../../../zig-out/runtimes</FluxionDynRuntimeDir>
     <FluxionDynNativeDir Condition="'$(FluxionDynNativeDir)' == '' and '$(RuntimeIdentifier)' != '' and Exists('$(FluxionDynRuntimeDir)/$(RuntimeIdentifier)/native')">$(FluxionDynRuntimeDir)/$(RuntimeIdentifier)/native</FluxionDynNativeDir>
-    <FluxionDynNativeDir Condition="'$(FluxionDynNativeDir)' == '' and '$(OS)' == 'Windows_NT'">$(MSBuildThisFileDirectory)../../zig-out/bin</FluxionDynNativeDir>
-    <FluxionDynNativeDir Condition="'$(FluxionDynNativeDir)' == ''">$(MSBuildThisFileDirectory)../../zig-out/lib</FluxionDynNativeDir>
+    <FluxionDynNativeDir Condition="'$(FluxionDynNativeDir)' == '' and '$(OS)' == 'Windows_NT'">$(MSBuildThisFileDirectory)../../../../../zig-out/bin</FluxionDynNativeDir>
+    <FluxionDynNativeDir Condition="'$(FluxionDynNativeDir)' == ''">$(MSBuildThisFileDirectory)../../../../../zig-out/lib</FluxionDynNativeDir>
     <!-- A relative one is where the build was started from, as `zig build test-managed` passes it. -->
     <_FluxionDynNativeDir>$(FluxionDynNativeDir)</_FluxionDynNativeDir>
     <_FluxionDynNativeDir Condition="!$([System.IO.Path]::IsPathRooted('$(FluxionDynNativeDir)'))">$([System.IO.Path]::Combine('$(MSBuildStartupDirectory)', '$(FluxionDynNativeDir)'))</_FluxionDynNativeDir>

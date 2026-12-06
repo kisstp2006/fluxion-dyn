@@ -132,7 +132,7 @@ pub const isLoaded = library.isLoaded;
 // The C core
 // -------------------------------------------------------------------------
 
-/// The C core's API, as `include/fluxion_dyn.h` declares it: for code that
+/// The C core's API, as `fluxion_dyn.h` declares it: for code that
 /// shares a handle or a resolver with C, C3 or C#.
 pub const c = @import("native.zig");
 

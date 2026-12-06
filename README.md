@@ -9,14 +9,15 @@ and C#.
 | `resolver` | Where a name becomes a pointer: a `getProcAddress`, or anything with a `get` method. Duck-typed, so a context, a library and a fallback chain are all the same thing to a caller. |
 | `library` | Opening the platform's shared libraries — by system name, by path, or the first of a list that opens — and taking one symbol out. Windows, POSIX, and a graceful nothing where the platform has neither. |
 | `table` | A whole struct of function pointers, filled in by field name, where the field's type says whether the entry point is allowed to be missing. |
-| `c` | The C core's API as Zig sees it (`include/fluxion_dyn.h`), for sharing a handle or a resolver with C, C3 or C#. |
+| `c` | The C core's API as Zig sees it (`fluxion_dyn.h`), for sharing a handle or a resolver with C, C3 or C#. |
 
 | Directory | What it is |
 | --- | --- |
-| `native/fluxion_dyn.c`, `include/fluxion_dyn.h` | The C core: C11, one file, allocates nothing. Opening, symbols, probing, locating, resolvers and table loading all live here. |
+| `Code/Foundation/System/` | The C core, `fluxion_dyn.h` and `Implementation/fluxion_dyn.c`: C11, one file, allocates nothing. Opening, symbols, probing, locating, resolvers and table loading all live here. |
 | `src/` | The Zig API, over the C core: the same names and behaviour it has always had, tables still described by a struct and walked at comptime. |
-| `c3/` | The C3 module `fluxion::dyn`, and its tests. |
-| `managed/` | `Fluxion.Dyn`, the C# binding (.NET 10), and its tests. |
+| `Code/Foundation/System/C3/` | The C3 module `fluxion::foundation::dyn`. |
+| `Code/Foundation/System/Managed/` | `Fluxion.Dyn`, the C# binding (.NET 10). |
+| `UnitTests/FoundationTest/System/` | The C, C3 and C# tests. |
 
 Everything an operating system will not let you link against arrives this way:
 `d3d12.dll` is missing before Windows 10, `libvulkan.so.1` comes from a GPU
@@ -397,17 +398,17 @@ its comptime-built name lists to). A resolver is a callback with a context, a
 context's `getProcAddress` in the platform's convention, and a library, asked
 in that order — the `Chain` OpenGL on Windows needs, and anything else.
 
-C3, from `c3/fluxion_dyn.c3`:
+C3, from `Code/Foundation/System/C3/fluxion_dyn.c3`:
 
 ```c3
-import fluxion::dyn;
+import fluxion::foundation::dyn;
 
 Library? vulkan = dyn::probe({ "libvulkan.so.1", "libvulkan.so" }, "vkGetInstanceProcAddr");
 if (catch vulkan) return;
 defer vulkan.close();
 ```
 
-C#, from `managed/Fluxion.Dyn`:
+C#, from `Code/Foundation/System/Managed/Fluxion.Dyn`:
 
 ```csharp
 using var vulkan = SharedLibrary.Probe(["vulkan-1.dll"], "vkGetInstanceProcAddr", Search.System);
