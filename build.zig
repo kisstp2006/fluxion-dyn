@@ -54,7 +54,7 @@ pub fn build(b: *std.Build) void {
 
     // zig build example
     const example_mod = b.createModule(.{
-        .root_source_file = b.path("examples/demo.zig"),
+        .root_source_file = b.path("Data/Samples/demo.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{.{ .name = "fluxion_dyn", .module = mod }},
@@ -82,7 +82,7 @@ pub fn build(b: *std.Build) void {
     });
     addCore(b, bench_lib, target);
     const bench_mod = b.createModule(.{
-        .root_source_file = b.path("bench/bench.zig"),
+        .root_source_file = b.path("Tools/Bench/bench.zig"),
         .target = target,
         .optimize = bench_optimize,
         .imports = &.{.{ .name = "fluxion_dyn", .module = bench_lib }},

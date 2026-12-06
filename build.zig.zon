@@ -18,8 +18,8 @@
         "src",
         "UnitTests",
         "tests",
-        "bench",
-        "examples",
+        "Tools",
+        "Data",
         "README.md",
     },
 }

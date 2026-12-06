@@ -18,6 +18,8 @@ and C#.
 | `Code/Foundation/System/C3/` | The C3 module `fluxion::foundation::dyn`. |
 | `Code/Foundation/System/Managed/` | `Fluxion.Dyn`, the C# binding (.NET 10). |
 | `UnitTests/FoundationTest/System/` | The C, C3 and C# tests. |
+| `Tools/Bench/` | The benchmark (`zig build bench`). |
+| `Data/Samples/` | The examples. |
 
 Everything an operating system will not let you link against arrives this way:
 `d3d12.dll` is missing before Windows 10, `libvulkan.so.1` comes from a GPU
