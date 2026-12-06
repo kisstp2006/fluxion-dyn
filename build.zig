@@ -100,6 +100,7 @@ pub fn build(b: *std.Build) void {
     const static = b.addLibrary(.{ .name = "fluxion_dyn_static", .linkage = .static, .root_module = cModule(b, target, c_optimize, false) });
     const shared = b.addLibrary(.{ .name = "fluxion_dyn", .linkage = .dynamic, .root_module = cModule(b, target, c_optimize, true) });
     shared.installHeader(b.path("Code/Foundation/System/fluxion_dyn.h"), "fluxion_dyn.h");
+    shared.installHeader(b.dependency("fluxion_foundation", .{}).path("Code/Foundation/Basics/fluxion_basics.h"), "fluxion_basics.h");
     const install_shared = b.addInstallArtifact(shared, .{});
     const install_static = b.addInstallArtifact(static, .{});
     const native_step = b.step("native", "Build the C core as a shared and a static library");
@@ -109,6 +110,7 @@ pub fn build(b: *std.Build) void {
     // zig build test-native: the C API from C, against the static library.
     const c_test_mod = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
     c_test_mod.addIncludePath(b.path("Code/Foundation/System"));
+    useFoundation(b, c_test_mod);
     c_test_mod.addCSourceFile(.{ .file = b.path("UnitTests/FoundationTest/System/native_c.c"), .flags = &c_flags });
     c_test_mod.linkLibrary(static);
     const c_tests = b.addExecutable(.{ .name = "fluxion-dyn-c-tests", .root_module = c_test_mod });
@@ -204,6 +206,7 @@ fn hasLoader(target: std.Build.ResolvedTarget) enum { windows, posix, none } {
 fn addCore(b: *std.Build, mod: *std.Build.Module, target: std.Build.ResolvedTarget) void {
     const loader = hasLoader(target);
     mod.addIncludePath(b.path("Code/Foundation/System"));
+    useFoundation(b, mod);
     var flags: std.ArrayList([]const u8) = .empty;
     flags.appendSlice(b.allocator, &c_flags) catch @panic("OOM");
     flags.appendSlice(b.allocator, &optimised_c_flags) catch @panic("OOM");
@@ -232,10 +235,19 @@ fn cModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.O
     });
     if (loader == .windows) m.linkSystemLibrary("kernel32", .{});
     m.addIncludePath(b.path("Code/Foundation/System"));
+    useFoundation(b, m);
     var flags: std.ArrayList([]const u8) = .empty;
     flags.appendSlice(b.allocator, &c_flags) catch @panic("OOM");
     if (shared) flags.appendSlice(b.allocator, &.{ "-DFX_DYN_SHARED", "-DFX_DYN_BUILD" }) catch @panic("OOM");
     if (loader == .none) flags.append(b.allocator, "-DFX_DYN_NO_LOADER") catch @panic("OOM");
     m.addCSourceFile(.{ .file = b.path("Code/Foundation/System/Implementation/fluxion_dyn.c"), .flags = flags.items });
     return m;
+}
+
+/// The Fluxion Foundation's headers: fluxion_basics.h, which the C header
+/// includes, and fluxion_test.h, which the C tests do.
+fn useFoundation(b: *std.Build, m: anytype) void {
+    const foundation = b.dependency("fluxion_foundation", .{});
+    m.addIncludePath(foundation.path("Code/Foundation/Basics"));
+    m.addIncludePath(foundation.path("Code/Foundation/Testing"));
 }

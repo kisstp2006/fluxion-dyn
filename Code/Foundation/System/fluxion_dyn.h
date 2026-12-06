@@ -40,16 +40,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#if defined(_WIN32) && defined(FX_DYN_SHARED)
-# if defined(FX_DYN_BUILD)
-#  define FX_DYN_API __declspec(dllexport)
-# else
-#  define FX_DYN_API __declspec(dllimport)
-# endif
-#elif defined(__GNUC__)
-# define FX_DYN_API __attribute__((visibility("default")))
-#else
+#include "fluxion_basics.h"
+
+#if !defined(FX_DYN_SHARED)
 # define FX_DYN_API
+#elif defined(FX_DYN_BUILD)
+# define FX_DYN_API FX_EXPORT
+#else
+# define FX_DYN_API FX_IMPORT
 #endif
 
 /* The convention the platform's own entry points use: stdcall on 32-bit

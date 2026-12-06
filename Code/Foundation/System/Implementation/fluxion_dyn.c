@@ -54,21 +54,15 @@ static size_t fxd_strlen(const char *s) {
     return n;
 }
 
-#if defined(__GNUC__)
-# define FXD_MAYBE_UNUSED __attribute__((unused))
-#else
-# define FXD_MAYBE_UNUSED
-#endif
-
 /* The first n bytes of a and b are the same. */
-FXD_MAYBE_UNUSED static int fxd_streq_n(const char *a, const char *b, size_t n) {
+FX_MAYBE_UNUSED static int fxd_streq_n(const char *a, const char *b, size_t n) {
     for (size_t k = 0; k < n; k++)
         if (a[k] != b[k]) return 0;
     return 1;
 }
 
 /* memcpy, without asking the C library for it. */
-FXD_MAYBE_UNUSED static void fxd_copy(void *to, const void *from, size_t n) {
+FX_MAYBE_UNUSED static void fxd_copy(void *to, const void *from, size_t n) {
     unsigned char *t = (unsigned char *)to;
     const unsigned char *f = (const unsigned char *)from;
     for (size_t k = 0; k < n; k++) t[k] = f[k];
