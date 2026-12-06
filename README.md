@@ -1,13 +1,22 @@
 # Fluxion Dyn
 
 Shared libraries found at run time, and their entry points turned into a struct
-of function pointers. For Zig 0.17.
+of function pointers. A C core with a C ABI, and APIs over it for Zig 0.17, C3
+and C#.
 
 | Module | What it is |
 | --- | --- |
 | `resolver` | Where a name becomes a pointer: a `getProcAddress`, or anything with a `get` method. Duck-typed, so a context, a library and a fallback chain are all the same thing to a caller. |
 | `library` | Opening the platform's shared libraries — by system name, by path, or the first of a list that opens — and taking one symbol out. Windows, POSIX, and a graceful nothing where the platform has neither. |
 | `table` | A whole struct of function pointers, filled in by field name, where the field's type says whether the entry point is allowed to be missing. |
+| `c` | The C core's API as Zig sees it (`include/fluxion_dyn.h`), for sharing a handle or a resolver with C, C3 or C#. |
+
+| Directory | What it is |
+| --- | --- |
+| `native/fluxion_dyn.c`, `include/fluxion_dyn.h` | The C core: C11, one file, allocates nothing. Opening, symbols, probing, locating, resolvers and table loading all live here. |
+| `src/` | The Zig API, over the C core: the same names and behaviour it has always had, tables still described by a struct and walked at comptime. |
+| `c3/` | The C3 module `fluxion::dyn`, and its tests. |
+| `managed/` | `Fluxion.Dyn`, the C# binding (.NET 10), and its tests. |
 
 Everything an operating system will not let you link against arrives this way:
 `d3d12.dll` is missing before Windows 10, `libvulkan.so.1` comes from a GPU
@@ -73,9 +82,17 @@ const dyn = @import("fluxion_dyn");
 
 | `backend` | Where | How |
 | --- | --- | --- |
-| `.windows` | Windows | `LoadLibraryExW`, `GetProcAddress`, `FreeLibrary` |
-| `.posix` | Linux, Android, macOS and the rest of Apple, the BSDs, illumos | `std.DynLib` — `dlopen` where there is a libc, a hand-rolled ELF walker where there is not |
-| `.none` | `wasm32`, and anything else `std.DynLib` does not cover | Nothing. Every entry point in `library` returns `error.NotSupported`, and `table` still works on entry points that arrived some other way. |
+| `.windows` | Windows | `LoadLibraryExW` (UTF-8 paths converted to UTF-16), `GetProcAddress`, `FreeLibrary` |
+| `.posix` | Linux, Android, macOS and the rest of Apple, the BSDs, illumos | `dlopen`, `dlsym`, `dlclose` — so the module links the C library there |
+| `.none` | `wasm32`, freestanding, anything else | Nothing. Every open returns `error.NotSupported` (`FX_DYN_NOT_SUPPORTED` in C), and `table` still works on entry points that arrived some other way. |
+
+Built and checked here for x86_64 and x86 Windows (run), and x86_64 Linux,
+aarch64 Linux (musl), aarch64 macOS, x86_64 FreeBSD and wasm32 (built). An
+Android build takes the NDK's C library, as every Fluxion library that links
+one does: `zig build test-bin native -Dtarget=aarch64-linux-android.29
+-Dlibc-file=android.libc` (a libc paths file naming the NDK's sysroot), or the
+engine's own build, which sets that up. The C core is compiled as part of the
+module that imports it, so a consumer's C library settings reach it.
 
 `.none` is a value rather than a compile error on purpose: a program on such a
 platform gets its entry points from somewhere else entirely — something in the
@@ -127,6 +144,39 @@ nothing to check it against — so a wrong signature is a corrupt stack later
 rather than an error, and worth reading twice. By name, and never by ordinal:
 the ordinals in a system library are not a documented interface and have moved
 between releases.
+
+### Probing, and asking without loading
+
+A renderer that looks for the graphics APIs a machine has, and then starts one
+of them, should not load the one it picks twice. `probe` opens the first of a
+list that opens *and* exports the entry point that says it is what it claims,
+and hands it over open:
+
+```zig
+var vulkan = try dyn.probeSystem(&.{"vulkan-1.dll"}, "vkGetInstanceProcAddr");
+// ... and give `vulkan` to the backend, which closes it.
+```
+
+`error.SymbolNotFound` means a library opened and none had the entry point;
+`error.LibraryNotFound` that none opened. A probe that closed what it found
+would leave the backend to load it again, and on Windows `opengl32.dll` alone
+is about 60 ms a load and unload.
+
+And for a launcher that only lists what could run, `locate` answers without
+loading anything at all: already in the process, or a file where the loader
+would look.
+
+```zig
+if (dyn.locateSystem("opengl32.dll") == .present) { ... }
+```
+
+It is advisory. `.present` does not promise the file loads, so the open that
+follows is still checked; and where the platform cannot tell without loading —
+a system library on Apple platforms lives in the dyld shared cache, not on
+disk; an Android app's own libraries are in its linker namespace — the answer
+is `.unknown` rather than a guess. On Linux it reads `LD_LIBRARY_PATH`,
+glibc's `/etc/ld.so.cache` and the standard directories; on Windows the system
+directory, or `SearchPath`'s order for `locate`.
 
 `name` is kept, for the times when which one opened matters:
 
@@ -316,6 +366,54 @@ pub fn main() !void {
 }
 ```
 
+## C, C3 and C#
+
+The C core is the whole implementation; the Zig API is over it, and so are the
+other two. `zig build native` installs `fluxion_dyn` (shared, with its API
+exported) and `fluxion_dyn_static`, and `fluxion_dyn.h`.
+
+```c
+fx_dyn_handle gl;
+size_t which;
+const char *const names[] = {"opengl32.dll"};
+if (fx_dyn_probe(names, 1, FX_DYN_SEARCH_SYSTEM, "wglGetProcAddress", &gl, &which) != FX_DYN_OK) return;
+
+/* wglGetProcAddress first, opengl32.dll's own exports second. */
+fx_dyn_resolver from = {0};
+from.get_proc_address = (fx_dyn_get_proc_address)fx_dyn_symbol(gl, "wglGetProcAddress");
+from.library = gl;
+
+const fx_dyn_field fields[] = {{"clear"}, {"bindVertexArray", NULL, 0, 1}};
+fx_dyn_naming naming = {"gl"};
+fx_dyn_proc table[2];
+fx_dyn_report report;
+fx_dyn_load_fields(&from, fields, 2, &naming, table, &report); /* glClear, glBindVertexArray */
+```
+
+Tables in C are by field name under a naming rule (`fx_dyn_load_fields`,
+the same rules as the Zig `Naming`: derived name, then aliases, then suffixes)
+or by names already spelled (`fx_dyn_load`, which is what the Zig API hands
+its comptime-built name lists to). A resolver is a callback with a context, a
+context's `getProcAddress` in the platform's convention, and a library, asked
+in that order — the `Chain` OpenGL on Windows needs, and anything else.
+
+C3, from `c3/fluxion_dyn.c3`:
+
+```c3
+import fluxion::dyn;
+
+Library? vulkan = dyn::probe({ "libvulkan.so.1", "libvulkan.so" }, "vkGetInstanceProcAddr");
+if (catch vulkan) return;
+defer vulkan.close();
+```
+
+C#, from `managed/Fluxion.Dyn`:
+
+```csharp
+using var vulkan = SharedLibrary.Probe(["vulkan-1.dll"], "vkGetInstanceProcAddr", Search.System);
+nint[] table = Dyn.Load(new Resolver { Library = vulkan }, [new TableField("vkGetInstanceProcAddr")]);
+```
+
 ## Examples
 
 ```bash
@@ -333,10 +431,20 @@ one.
 ## Build
 
 ```bash
-zig build test        # run the test suite
-zig build example     # build and run the demo tour
-zig build docs        # generate API docs into zig-out/docs
+zig build test          # the Zig tests, the C API tests, and a wasm32 build checked
+zig build test-bin      # the test programs built into zig-out/test, not run (for another target)
+zig build native        # the C core as fluxion_dyn (shared) and fluxion_dyn_static, with its header
+zig build test-native   # the C API tests alone
+zig build test-managed  # the C# binding's tests, against the shared library (.NET 10; -Ddotnet=)
+zig build test-c3       # the C3 module's tests (c3c 0.8; -Dc3c=path/to/c3c)
+zig build example       # build and run the demo tour
+zig build bench         # opening libraries and loading tables timed; -- --out dyn.json writes fluxion-bench-v1
+zig build docs          # generate API docs into zig-out/docs
 ```
+
+The C core is always built optimised, a Debug build included: it is the
+platform's loader and a few loops, and nothing about it is worth stepping
+through in a debug build that the platform's own loader is not.
 
 The tests load tables against a fake implementation rather than a real one:
 which entry points a driver has is not something a test can arrange, and every
@@ -352,7 +460,8 @@ says nothing about the code under test.
 
 ## Requirements
 
-Zig 0.17.0.
+Zig 0.17.0, which also builds the C core. A C11 compiler for the C core on its
+own; c3c 0.8 for the C3 module; .NET 10 for the C# binding.
 
 ## License
 

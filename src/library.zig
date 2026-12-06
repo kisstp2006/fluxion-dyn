@@ -25,7 +25,15 @@
 //!                 For a library shipping beside the program: ANGLE's
 //!                 `libGLESv2.dll`, a MoltenVK inside an app bundle.
 //!   `openAny`     the first of a list that opens.
+//!   `probe`       the first of a list that opens and exports an entry point,
+//!                 handed over open - so the backend that uses it does not
+//!                 load it a second time.
 //!   `fromHandle`  a handle somebody else opened.
+//!
+//! And one way to ask without loading anything: `locate`, which looks where
+//! the loader would look. A launcher listing the backends a machine could run
+//! wants that, rather than a load and an unload of `opengl32.dll` - tens of
+//! milliseconds - for each.
 //!
 //! **Why `openSystem` is not just `open` with a shorter name.** On Windows,
 //! `LoadLibrary("d3d12.dll")` searches the program's own directory first, so
@@ -39,15 +47,20 @@
 //! &lib)` reads a whole table straight out of the export table, and `Chain`
 //! puts one behind a context's `getProcAddress`.
 //!
-//! **Where a platform has no run-time loading** - `wasm32`, and anything else
-//! `std.DynLib` does not cover - `backend` is `.none` and every entry point
-//! returns `error.NotSupported`, rather than refusing to build. A program
-//! there gets its entry points from somewhere else entirely.
+//! **All of it is the C core's** (`native/fluxion_dyn.c`, `fluxion_dyn.h`),
+//! which C, C3 and C# reach as well: a `Library.handle` is the C core's
+//! `fx_dyn_handle`, so one can be opened here and used there.
+//!
+//! **Where a platform has no run-time loading** - `wasm32`, freestanding -
+//! `backend` is `.none` and every entry point returns `error.NotSupported`,
+//! rather than refusing to build. A program there gets its entry points from
+//! somewhere else entirely.
 
 const std = @import("std");
 const builtin = @import("builtin");
 const testing = std.testing;
 
+const native = @import("native.zig");
 const resolver = @import("resolver.zig");
 const table = @import("table.zig");
 
@@ -57,11 +70,10 @@ const Proc = resolver.Proc;
 
 /// How this platform opens a library at run time.
 pub const Backend = enum {
-    /// `LoadLibraryExW`, `GetProcAddress`, `FreeLibrary`, declared at the
-    /// bottom of this file because `std.DynLib` does not cover Windows.
+    /// `LoadLibraryExW`, `GetProcAddress`, `FreeLibrary`, in the C core.
     windows,
-    /// `std.DynLib`: `dlopen` where there is a libc, and a hand-rolled ELF
-    /// walker where there is not.
+    /// `dlopen`, `dlsym`, `dlclose`, in the C core, with the C library they
+    /// come from linked in.
     posix,
     /// Nothing. Not a gap in this library - the platform has no run-time
     /// loading to reach, so there is nothing to open and the entry points have
@@ -69,9 +81,9 @@ pub const Backend = enum {
     none,
 };
 
-/// Which one this build got. The `.posix` list is the list `std.DynLib`
-/// supports; anything outside it is `.none` rather than a compile error, so
-/// that a cross-platform build matrix still builds.
+/// Which one this build got. Anything outside these lists is `.none` rather
+/// than a compile error, so that a cross-platform build matrix still builds.
+/// The C core is built to agree: `.none` compiles it with `FX_DYN_NO_LOADER`.
 pub const backend: Backend = switch (builtin.target.os.tag) {
     .windows => .windows,
     .linux,
@@ -107,14 +119,55 @@ pub const OpenError = error{
     NotSupported,
 };
 
+/// What `probe` can say on top of `OpenError`: libraries opened, and none of
+/// them had the entry point asked for.
+pub const ProbeError = OpenError || error{SymbolNotFound};
+
 /// The longest name `openSystem` takes, in bytes. A system library name is a
 /// dozen characters; this is generous.
-pub const max_name_len = 128;
+pub const max_name_len = native.max_name_len;
 
 /// The longest path `open` takes on Windows, where the name is converted to
 /// UTF-16 in a buffer on the stack. Windows itself allows longer; `open` says
 /// so rather than truncating.
-pub const max_path_len = 1024;
+pub const max_path_len = native.max_path_len;
+
+/// Where `probe`, `locate` and the C core's `fx_dyn_open_any` look.
+pub const Search = enum {
+    /// However this platform searches: `open`.
+    default,
+    /// The system's own directories, and bare names only: `openSystem`.
+    system,
+};
+
+/// What `locate` could tell without loading anything.
+pub const Presence = enum {
+    absent,
+    /// Already loaded in this process, or a file is where the loader would
+    /// look. Not a promise that it opens - a file can be there and still fail
+    /// to load - so the open that follows still has to be checked.
+    present,
+    /// This platform cannot say without loading: a system library on Apple
+    /// platforms lives in the dyld shared cache rather than on disk, and an
+    /// Android app's own libraries in its linker namespace.
+    unknown,
+};
+
+fn openError(status: native.Status) OpenError {
+    return switch (status) {
+        .invalid_name => error.InvalidName,
+        .name_too_long => error.NameTooLong,
+        .not_supported => error.NotSupported,
+        else => error.LibraryNotFound,
+    };
+}
+
+fn cSearch(search: Search) native.Search {
+    return switch (search) {
+        .default => .default,
+        .system => .system,
+    };
+}
 
 /// An open shared library, and the one reference to it this value owns.
 ///
@@ -128,27 +181,39 @@ pub const Library = struct {
     /// path built at run time has to outlive the `Library`.
     name: [:0]const u8,
 
+    /// The platform's own handle: an `HMODULE`, or what `dlopen` returned.
+    /// It is also the C core's `fx_dyn_handle`.
     pub const Handle = switch (backend) {
         .windows => windows.HMODULE,
-        .posix => std.DynLib,
+        .posix => *anyopaque,
         .none => noreturn,
     };
+
+    /// What an open in the C core came back with, as a `Library` or the
+    /// error it was.
+    fn opened(status: native.Status, handle: ?native.Handle, name: [:0]const u8) OpenError!Library {
+        if (status != .ok) return openError(status);
+        return switch (backend) {
+            .none => unreachable,
+            else => .{ .handle = @ptrCast(@alignCast(handle.?)), .name = name },
+        };
+    }
+
+    /// The handle as the C core's `fx_dyn_handle`.
+    fn raw(self: *const Library) ?native.Handle {
+        return switch (backend) {
+            .none => unreachable,
+            else => @ptrCast(self.handle),
+        };
+    }
 
     /// Open one library by name or path, searched however this platform
     /// searches. For a library that ships with the program; for one that
     /// belongs to the system, `openSystem` is the safer call.
     pub fn open(path: [:0]const u8) OpenError!Library {
-        switch (backend) {
-            .none => return error.NotSupported,
-            .windows => {
-                const handle = try loadWide(path, 0);
-                return .{ .handle = handle, .name = path };
-            },
-            .posix => {
-                const handle = std.DynLib.openZ(path.ptr) catch return error.LibraryNotFound;
-                return .{ .handle = handle, .name = path };
-            },
-        }
+        if (backend == .none) return error.NotSupported;
+        var handle: ?native.Handle = null;
+        return opened(native.fx_dyn_open(path.ptr, &handle), handle, path);
     }
 
     /// Open the first of `paths` that opens. `LibraryNotFound` only when none
@@ -169,24 +234,15 @@ pub const Library = struct {
     /// The system keeps one module per process and counts references, so a
     /// second open is cheap and gives the same handle - and needs its `close`.
     pub fn openSystem(name: [:0]const u8) OpenError!Library {
+        // The C core checks too; checked here as well because a `[:0]` slice
+        // may hold a zero before its end, and the rule is about all of it.
         if (name.len == 0 or name.len > max_name_len) return error.InvalidName;
         for (name) |char| {
-            if (char == '\\' or char == '/' or char == ':') return error.InvalidName;
+            if (char == '\\' or char == '/' or char == ':' or char == 0) return error.InvalidName;
         }
-
-        switch (backend) {
-            .none => return error.NotSupported,
-            .windows => {
-                const handle = try loadWide(name, search_system32);
-                return .{ .handle = handle, .name = name };
-            },
-            // `dlopen` of a bare name already consults the configured search
-            // paths and never the program's own directory.
-            .posix => {
-                const handle = std.DynLib.openZ(name.ptr) catch return error.LibraryNotFound;
-                return .{ .handle = handle, .name = name };
-            },
-        }
+        if (backend == .none) return error.NotSupported;
+        var handle: ?native.Handle = null;
+        return opened(native.fx_dyn_open_system(name.ptr, &handle), handle, name);
     }
 
     /// Wrap a handle that came from somewhere else - a `LoadLibraryEx` with
@@ -201,30 +257,15 @@ pub const Library = struct {
     /// Drop this reference. Every entry point the library handed out dies with
     /// the last one, so nothing may be called afterwards.
     pub fn close(self: *Library) void {
-        switch (backend) {
-            // Unreachable: with no backend there is no way to have opened one.
-            .none => unreachable,
-            .windows => _ = FreeLibrary(self.handle),
-            .posix => self.handle.close(),
-        }
+        // Unreachable with no backend: there is no way to have opened one.
+        native.fx_dyn_close(self.raw());
         self.* = undefined;
     }
 
     /// One exported symbol, untyped, or null if the library has not got it.
     /// This is the `get` that makes a `Library` a resolver.
-    pub fn get(self: *Library, name: [*:0]const u8) ?Proc {
-        return switch (backend) {
-            .none => unreachable,
-            .windows => blk: {
-                const symbol = GetProcAddress(self.handle, name) orelse break :blk null;
-                // `FARPROC` is an opaque pointer and carries no alignment,
-                // while a function pointer on ARM64 wants four. The assertion
-                // holds: the loader will not hand back an entry point the
-                // processor cannot jump to.
-                break :blk @ptrCast(@alignCast(symbol));
-            },
-            .posix => self.handle.lookup(Proc, std.mem.span(name)),
-        };
+    pub fn get(self: *const Library, name: [*:0]const u8) ?Proc {
+        return native.fx_dyn_symbol(self.raw(), name);
     }
 
     /// One exported symbol as the type you say it is, or null.
@@ -232,7 +273,7 @@ pub const Library = struct {
     /// Nothing checks `T` against what the library exports, so a wrong
     /// signature here is a corrupt stack later and worth reading twice. By
     /// name, never by ordinal: ordinals move between releases.
-    pub fn lookup(self: *Library, comptime T: type, symbol: [:0]const u8) ?T {
+    pub fn lookup(self: *const Library, comptime T: type, symbol: [:0]const u8) ?T {
         const found = self.get(symbol.ptr) orelse return null;
         return @ptrCast(found);
     }
@@ -250,7 +291,91 @@ pub const Library = struct {
     pub fn firstMissing(self: *Library, comptime Table: type) ?[:0]const u8 {
         return table.firstMissing(Table, self);
     }
+
+    /// The first of `names` that opens and exports `entry` (null: the first
+    /// that opens), and it stays open: the `Library` is the caller's, to hand
+    /// to whatever uses it. A probe that closed what it found would leave the
+    /// backend to load it a second time, and `opengl32.dll` alone is tens of
+    /// milliseconds a load.
+    ///
+    /// A library without `entry` is closed again. `SymbolNotFound` when some
+    /// opened and none of them had it; `LibraryNotFound` when none opened.
+    pub fn probe(names: []const [:0]const u8, search: Search, entry: ?[:0]const u8) ProbeError!Library {
+        if (backend == .none) return error.NotSupported;
+        // Handed to the C core a chunk at a time, through a list of pointers
+        // on the stack.
+        const chunk = 32;
+        var pointers: [chunk]?[*:0]const u8 = undefined;
+        var opened_without = false;
+        var start: usize = 0;
+        while (start < names.len) : (start += chunk) {
+            const part = names[start..@min(names.len, start + chunk)];
+            for (part, 0..) |name, k| pointers[k] = name.ptr;
+            var handle: ?native.Handle = null;
+            var index: usize = 0;
+            switch (native.fx_dyn_probe(&pointers, part.len, cSearch(search), if (entry) |e| e.ptr else null, &handle, &index)) {
+                .ok => return opened(.ok, handle, part[index]),
+                .symbol_not_found => opened_without = true,
+                .not_supported => return error.NotSupported,
+                else => {},
+            }
+        }
+        return if (opened_without) error.SymbolNotFound else error.LibraryNotFound;
+    }
+
+    /// Is it installed, asked without loading it? See `Presence`, and
+    /// `locate`.
+    pub fn locate(name: [:0]const u8, search: Search) Presence {
+        if (backend == .none) return .absent;
+        return switch (native.fx_dyn_locate(name.ptr, cSearch(search))) {
+            .present => .present,
+            .unknown => .unknown,
+            else => .absent,
+        };
+    }
+
+    /// Is a library of this name loaded in this process right now? Takes no
+    /// reference, so it is a statement about this moment and no more.
+    pub fn isLoaded(name: [:0]const u8) bool {
+        if (backend == .none) return false;
+        return native.fx_dyn_is_loaded(name.ptr) != 0;
+    }
 };
+
+/// The first of `names` that opens and exports `entry`, kept open and handed
+/// over: see `Library.probe`. Searched as `open` searches.
+pub fn probe(names: []const [:0]const u8, entry: ?[:0]const u8) ProbeError!Library {
+    return Library.probe(names, .default, entry);
+}
+
+/// `probe` from the system's own directories, bare names only: as
+/// `openSystem` searches.
+pub fn probeSystem(names: []const [:0]const u8, entry: ?[:0]const u8) ProbeError!Library {
+    return Library.probe(names, .system, entry);
+}
+
+/// Is a library installed, asked without loading it: already in the process,
+/// or a file where the loader would look, searched as `open` searches. For a
+/// launcher listing what this machine could run, where loading every
+/// candidate would cost more than everything else it does.
+///
+/// Advisory: a file can be there and still fail to load, so a `.present`
+/// answer is still followed by an open that is checked.
+pub fn locate(name: [:0]const u8) Presence {
+    return Library.locate(name, .default);
+}
+
+/// `locate` in the system's own directories, as `openSystem` searches. A name
+/// `openSystem` would refuse is `.absent`.
+pub fn locateSystem(name: [:0]const u8) Presence {
+    return Library.locate(name, .system);
+}
+
+/// Is a library of this name loaded in this process right now? Takes no
+/// reference. See `Library.isLoaded`.
+pub fn isLoaded(name: [:0]const u8) bool {
+    return Library.isLoaded(name);
+}
 
 /// A context's `getProcAddress` first, a library's exports second.
 ///
@@ -279,54 +404,21 @@ pub const Chain = struct {
     /// used.
     library: ?*Library = null,
 
+    /// The same chain as the C core's `fx_dyn_resolver`, which is what a
+    /// table is loaded through.
+    pub fn cResolver(self: Chain) native.Resolver {
+        return .{
+            .get_proc_address = self.context,
+            .library = if (self.library) |lib| lib.raw() else null,
+        };
+    }
+
     /// The `get` that makes this a resolver.
     pub fn get(self: Chain, name: [*:0]const u8) ?Proc {
-        if (self.context) |from_context| {
-            if (from_context(name)) |proc| return proc;
-        }
-        if (self.library) |from_library| return from_library.get(name);
-        return null;
+        const chain = self.cResolver();
+        return native.fx_dyn_resolve(&chain, name);
     }
 };
-
-// -------------------------------------------------------------------------
-// Windows
-// -------------------------------------------------------------------------
-//
-// `std.DynLib` covers POSIX and stops there, so Windows gets the three calls
-// it needs declared here. Nothing else in this library is platform-specific.
-
-/// `LOAD_LIBRARY_SEARCH_SYSTEM32`: look in the system directory and stop.
-const search_system32: u32 = 0x00000800;
-
-/// The conversion both Windows paths share.
-///
-/// Checked before converting rather than after: `utf8ToUtf16Le` writes as it
-/// goes and would run off the end. A UTF-8 string never needs more UTF-16
-/// units than it has bytes - a surrogate pair costs two units and four bytes -
-/// so its length is a sound bound, with one more for the terminator.
-fn loadWide(path: [:0]const u8, flags: u32) OpenError!windows.HMODULE {
-    var wide: [max_path_len]u16 = undefined;
-    if (path.len + 1 > wide.len) return error.NameTooLong;
-    const len = std.unicode.utf8ToUtf16Le(&wide, path) catch return error.LibraryNotFound;
-    wide[len] = 0;
-    return LoadLibraryExW(wide[0..len :0].ptr, null, flags) orelse error.LibraryNotFound;
-}
-
-extern "kernel32" fn LoadLibraryExW(
-    lpLibFileName: [*:0]const u16,
-    hFile: ?windows.HANDLE,
-    dwFlags: u32,
-) callconv(.winapi) ?windows.HMODULE;
-
-extern "kernel32" fn GetProcAddress(
-    hModule: windows.HMODULE,
-    lpProcName: [*:0]const u8,
-) callconv(.winapi) ?*const anyopaque;
-
-extern "kernel32" fn FreeLibrary(
-    hLibModule: windows.HMODULE,
-) callconv(.winapi) windows.BOOL;
 
 // -------------------------------------------------------------------------
 // Tests
@@ -452,4 +544,73 @@ test "a library is a resolver, and a chain puts one behind another" {
     try testing.expect(chain.get("only_from_the_context") != null);
     try testing.expect(chain.get(known.symbol) != null);
     try testing.expect(chain.get("fluxion_dyn_no_such_export") == null);
+}
+
+test "the C core was built for the same backend" {
+    const expected: native.Backend = switch (backend) {
+        .windows => .windows,
+        .posix => .posix,
+        .none => .none,
+    };
+    try testing.expectEqual(expected, native.fx_dyn_platform_backend());
+    try testing.expectEqual(native.abi_version, native.fx_dyn_abi_version());
+}
+
+test "a probe hands over what it found, open" {
+    if (backend == .none) return error.SkipZigTest;
+
+    var lib = try probeSystem(&.{ "fluxion-dyn-no-such-library-0000.dll", known.name }, known.symbol);
+    defer lib.close();
+    try testing.expectEqualStrings(known.name, lib.name);
+    try testing.expect(lib.get(known.symbol) != null);
+
+    // Opened, but without the entry point, is a different answer from none
+    // opening at all.
+    try testing.expectError(error.SymbolNotFound, probeSystem(&.{known.name}, "fluxion_dyn_no_such_export"));
+    try testing.expectError(error.LibraryNotFound, probe(&.{"fluxion-dyn-no-such-library-0000"}, null));
+    try testing.expectError(error.LibraryNotFound, probe(&.{}, null));
+
+    // More names than the C core is handed at once.
+    var many: [70][:0]const u8 = @splat("fluxion-dyn-no-such-library-0000");
+    many[69] = known.name;
+    var last = try Library.probe(&many, .system, null);
+    last.close();
+}
+
+test "a probe loads once: what it hands over is what stays loaded" {
+    // A library nothing in the test has loaded, that every Windows with
+    // Direct3D has: after the probe it is in the process, held by the
+    // `Library` it handed over, and gone again when that is closed.
+    if (backend != .windows) return error.SkipZigTest;
+    if (isLoaded("d3d11.dll")) return error.SkipZigTest;
+
+    var d3d11 = probeSystem(&.{"d3d11.dll"}, "D3D11CreateDevice") catch return error.SkipZigTest;
+    try testing.expect(isLoaded("d3d11.dll"));
+    d3d11.close();
+    try testing.expect(!isLoaded("d3d11.dll"));
+}
+
+test "locating a library does not load it" {
+    if (backend == .none) return error.SkipZigTest;
+
+    try testing.expectEqual(Presence.present, locateSystem(known.name));
+    try testing.expectEqual(Presence.present, locate(known.name));
+    try testing.expect(locate("fluxion-dyn-no-such-library-0000.so") != .present);
+    try testing.expect(locateSystem("fluxion-dyn-no-such-library-0000.dll") != .present);
+    // A name openSystem would refuse is not there to find.
+    try testing.expectEqual(Presence.absent, locateSystem("../" ++ known.name));
+    try testing.expect(!isLoaded("fluxion-dyn-no-such-library-0000"));
+
+    if (backend == .windows and !isLoaded("d3d11.dll")) {
+        try testing.expectEqual(Presence.present, locateSystem("d3d11.dll"));
+        try testing.expect(!isLoaded("d3d11.dll"));
+    }
+}
+
+test "a library from fromHandle is the same library" {
+    if (backend == .none) return error.SkipZigTest;
+    var lib = try openKnown();
+    var again = Library.fromHandle(lib.handle, lib.name);
+    try testing.expect(again.get(known.symbol) != null);
+    lib.close();
 }

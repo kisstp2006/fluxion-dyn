@@ -101,6 +101,41 @@ pub fn openAny(paths: []const [:0]const u8) OpenError!Library {
     return Library.openAny(paths);
 }
 
+/// What `probe` can say on top of `OpenError`. See `library`.
+pub const ProbeError = library.ProbeError;
+
+/// Where `probe` and `locate` look. See `library`.
+pub const Search = library.Search;
+
+/// What `locate` could tell without loading anything. See `library`.
+pub const Presence = library.Presence;
+
+/// The first of `names` that opens and exports `entry`, kept open and handed
+/// over, so whatever uses it does not load it a second time. Shorthand for
+/// `Library.probe`, searched as `open` searches.
+pub const probe = library.probe;
+
+/// `probe` from the system's own directories, as `openSystem` searches.
+pub const probeSystem = library.probeSystem;
+
+/// Is a library installed, asked without loading it? Advisory. See
+/// `library`.
+pub const locate = library.locate;
+
+/// `locate` in the system's own directories, as `openSystem` searches.
+pub const locateSystem = library.locateSystem;
+
+/// Is a library of this name loaded in this process right now?
+pub const isLoaded = library.isLoaded;
+
+// -------------------------------------------------------------------------
+// The C core
+// -------------------------------------------------------------------------
+
+/// The C core's API, as `include/fluxion_dyn.h` declares it: for code that
+/// shares a handle or a resolver with C, C3 or C#.
+pub const c = @import("native.zig");
+
 // -------------------------------------------------------------------------
 // Tables
 // -------------------------------------------------------------------------

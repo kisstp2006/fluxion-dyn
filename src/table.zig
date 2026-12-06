@@ -47,6 +47,7 @@ const fx_meta = @import("fx_meta.zig");
 const testing = std.testing;
 
 const resolver = @import("resolver.zig");
+const native = @import("native.zig");
 
 const Proc = resolver.Proc;
 
@@ -156,27 +157,29 @@ pub fn tryLoad(table: anytype, from: anytype, comptime naming: Naming) Status {
     comptime validate(Table);
 
     const fields = fx_meta.structFields(@typeInfo(Table).@"struct");
-    var status: Status = .{ .requested = fields.len };
+    const plan = Plan(Table, naming);
 
-    inline for (fields) |field| {
-        const Entry = EntryType(field.type);
-        const required = @typeInfo(field.type) != .optional;
-        const wanted = comptime candidatesFor(Table, field.name, naming);
+    // The C core walks the names and does the counting; what it hands back
+    // is a list of addresses in field order, put into the fields here.
+    const held: resolver.Held(@TypeOf(from)) = from;
+    const source = resolver.toNative(@TypeOf(held), &held);
+    var found: [fields.len]?Proc = @splat(null);
+    var report: native.Report = .{};
+    _ = native.fx_dyn_load(&source, &plan.entries, fields.len, &found, &report);
 
-        var found: ?Proc = null;
-        inline for (wanted) |candidate| {
-            if (found == null) found = resolver.get(from, candidate);
-        }
+    var status: Status = .{
+        .requested = fields.len,
+        .loaded = report.loaded,
+        .absent = report.absent,
+        .short = report.missing,
+    };
+    if (report.first_missing != native.none) status.missing = plan.first_names[report.first_missing];
 
-        if (found) |proc| {
-            @field(table, field.name) = @as(Entry, @ptrCast(proc));
-            status.loaded += 1;
-        } else if (required) {
-            status.short += 1;
-            if (status.missing == null) status.missing = wanted[0];
-        } else {
+    inline for (fields, 0..) |field, k| {
+        if (found[k]) |proc| {
+            @field(table, field.name) = @as(EntryType(field.type), @ptrCast(proc));
+        } else if (comptime @typeInfo(field.type) == .optional) {
             @field(table, field.name) = null;
-            status.absent += 1;
         }
     }
 
@@ -207,17 +210,11 @@ pub fn firstMissing(comptime Table: type, from: anytype) ?[:0]const u8 {
 pub fn firstMissingWith(comptime Table: type, from: anytype, comptime naming: Naming) ?[:0]const u8 {
     comptime validate(Table);
 
-    inline for (fx_meta.structFields(@typeInfo(Table).@"struct")) |field| {
-        if (comptime @typeInfo(field.type) != .optional) {
-            const wanted = comptime candidatesFor(Table, field.name, naming);
-            var found = false;
-            inline for (wanted) |candidate| {
-                if (!found) found = resolver.get(from, candidate) != null;
-            }
-            if (!found) return wanted[0];
-        }
-    }
-    return null;
+    const plan = Plan(Table, naming);
+    const held: resolver.Held(@TypeOf(from)) = from;
+    const source = resolver.toNative(@TypeOf(held), &held);
+    const index = native.fx_dyn_first_missing(&source, &plan.entries, plan.entries.len);
+    return if (index == native.none) null else plan.first_names[index];
 }
 
 /// Is every required entry of `Table` there? For checking an implementation
@@ -344,6 +341,39 @@ fn candidatesFor(
 
         return list;
     }
+}
+
+/// A table as the C core takes it: per field, every name to try in order,
+/// and whether it may be absent. All of it comptime, so what is left at run
+/// time is a constant list.
+fn Plan(comptime Table: type, comptime naming: Naming) type {
+    const fields = fx_meta.structFields(@typeInfo(Table).@"struct");
+    return struct {
+        const entries: [fields.len]native.Entry = blk: {
+            @setEvalBranchQuota(100_000);
+            var list: [fields.len]native.Entry = undefined;
+            for (fields, 0..) |field, k| {
+                const wanted = candidatesFor(Table, field.name, naming);
+                var pointers: [wanted.len][*:0]const u8 = undefined;
+                for (wanted, 0..) |name, n| pointers[n] = name.ptr;
+                const kept = pointers;
+                list[k] = .{
+                    .names = &kept,
+                    .name_count = wanted.len,
+                    .optional = @intFromBool(@typeInfo(field.type) == .optional),
+                };
+            }
+            break :blk list;
+        };
+
+        /// The name each field is asked for first: the one a report names.
+        const first_names: [fields.len][:0]const u8 = blk: {
+            @setEvalBranchQuota(100_000);
+            var list: [fields.len][:0]const u8 = undefined;
+            for (fields, 0..) |field, k| list[k] = symbolName(field.name, naming);
+            break :blk list;
+        };
+    };
 }
 
 fn namingOf(comptime Table: type) Naming {

@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>Fluxion.Dyn</PackageId>
+    <Version>0.3.0</Version>
+    <Description>C# API for the Fluxion Dyn C core: shared libraries opened at run time, probed without loading twice, and tables of entry points filled by name.</Description>
+    <FluxionDynRuntimeDir Condition="'$(FluxionDynRuntimeDir)' == ''">$(MSBuildThisFileDirectory)../../zig-out/runtimes</FluxionDynRuntimeDir>
+    <FluxionDynNativeDir Condition="'$(FluxionDynNativeDir)' == '' and '$(RuntimeIdentifier)' != '' and Exists('$(FluxionDynRuntimeDir)/$(RuntimeIdentifier)/native')">$(FluxionDynRuntimeDir)/$(RuntimeIdentifier)/native</FluxionDynNativeDir>
+    <FluxionDynNativeDir Condition="'$(FluxionDynNativeDir)' == '' and '$(OS)' == 'Windows_NT'">$(MSBuildThisFileDirectory)../../zig-out/bin</FluxionDynNativeDir>
+    <FluxionDynNativeDir Condition="'$(FluxionDynNativeDir)' == ''">$(MSBuildThisFileDirectory)../../zig-out/lib</FluxionDynNativeDir>
+    <!-- A relative one is where the build was started from, as `zig build test-managed` passes it. -->
+    <_FluxionDynNativeDir>$(FluxionDynNativeDir)</_FluxionDynNativeDir>
+    <_FluxionDynNativeDir Condition="!$([System.IO.Path]::IsPathRooted('$(FluxionDynNativeDir)'))">$([System.IO.Path]::Combine('$(MSBuildStartupDirectory)', '$(FluxionDynNativeDir)'))</_FluxionDynNativeDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Condition="'$(TargetPlatformIdentifier)' != 'android'" Include="$(_FluxionDynNativeDir)/*fluxion_dyn.so;$(_FluxionDynNativeDir)/*fluxion_dyn.dylib;$(_FluxionDynNativeDir)/*fluxion_dyn.dll"
+          Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="buildTransitive/Fluxion.Dyn.targets" Pack="true" PackagePath="buildTransitive/Fluxion.Dyn.targets" />
+    <None Include="$(FluxionDynRuntimeDir)/**/*" Pack="true" PackagePath="runtimes/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

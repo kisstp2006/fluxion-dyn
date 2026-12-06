@@ -2,7 +2,7 @@
 
 .{
     .name = .fluxion_dyn,
-    .version = "0.2.1",
+    .version = "0.3.0",
     .minimum_zig_version = "0.17.0",
     .fingerprint = 0x94758aab11bc3ce4,
     .dependencies = .{},
@@ -10,6 +10,12 @@
         "build.zig",
         "build.zig.zon",
         "src",
+        "native",
+        "include",
+        "c3",
+        "managed",
+        "tests",
+        "bench",
         "examples",
         "README.md",
     },

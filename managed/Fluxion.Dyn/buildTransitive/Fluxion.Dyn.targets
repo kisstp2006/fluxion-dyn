@@ -1,0 +1,12 @@
+<Project>
+  <PropertyGroup>
+    <FluxionDynRuntimeDir Condition="'$(FluxionDynRuntimeDir)' == '' and Exists('$(MSBuildThisFileDirectory)../runtimes')">$(MSBuildThisFileDirectory)../runtimes</FluxionDynRuntimeDir>
+    <FluxionDynRuntimeDir Condition="'$(FluxionDynRuntimeDir)' == ''">$(MSBuildThisFileDirectory)../../../zig-out/runtimes</FluxionDynRuntimeDir>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'android'">
+    <AndroidNativeLibrary Include="$(FluxionDynRuntimeDir)/android-arm64/native/libfluxion_dyn.so" Abi="arm64-v8a" Condition="Exists('$(FluxionDynRuntimeDir)/android-arm64/native/libfluxion_dyn.so')" />
+    <AndroidNativeLibrary Include="$(FluxionDynRuntimeDir)/android-arm/native/libfluxion_dyn.so" Abi="armeabi-v7a" Condition="Exists('$(FluxionDynRuntimeDir)/android-arm/native/libfluxion_dyn.so')" />
+    <AndroidNativeLibrary Include="$(FluxionDynRuntimeDir)/android-x64/native/libfluxion_dyn.so" Abi="x86_64" Condition="Exists('$(FluxionDynRuntimeDir)/android-x64/native/libfluxion_dyn.so')" />
+    <AndroidNativeLibrary Include="$(FluxionDynRuntimeDir)/android-x86/native/libfluxion_dyn.so" Abi="x86" Condition="Exists('$(FluxionDynRuntimeDir)/android-x86/native/libfluxion_dyn.so')" />
+  </ItemGroup>
+</Project>

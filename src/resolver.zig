@@ -24,6 +24,8 @@ const std = @import("std");
 const builtin = @import("builtin");
 const testing = std.testing;
 
+const native = @import("native.zig");
+
 /// A function pointer of unknown signature, which is all any lookup promises
 /// to return.
 ///
@@ -93,6 +95,48 @@ pub fn isResolver(comptime T: type) bool {
         },
         .@"struct", .@"union", .@"enum" => @hasDecl(T, "get"),
         else => false,
+    };
+}
+
+/// How a resolver is kept while the C core asks it: as it is, or for a plain
+/// function, as a pointer to it - a function itself has no run-time value to
+/// keep.
+pub fn Held(comptime From: type) type {
+    return if (@typeInfo(From) == .@"fn") *const From else From;
+}
+
+/// The C core's `fx_dyn_resolver` for a resolver kept at `held`, which has to
+/// outlive every use of what this returns.
+///
+/// An open `Library`, a `Chain`, and a function of exactly the
+/// `GetProcAddress` shape are links the C core has of its own, and are asked
+/// there with nothing in between. Anything else is called back through a
+/// function made for its type, which asks it exactly as `get` does - so its
+/// calling convention is still its own business.
+pub fn toNative(comptime H: type, held: *const H) native.Resolver {
+    const library = @import("library.zig");
+    if (H == *library.Library or H == *const library.Library) return .{ .library = libraryHandle(held.*) };
+    if (H == library.Library) return .{ .library = libraryHandle(held) };
+    if (H == library.Chain) return held.cResolver();
+    if (H == *library.Chain or H == *const library.Chain) return held.*.cResolver();
+    if (H == GetProcAddress) return .{ .get_proc_address = held.* };
+    return .{ .resolve = Trampoline(H).call, .context = @ptrCast(@constCast(held)) };
+}
+
+fn libraryHandle(lib: anytype) ?native.Handle {
+    const library = @import("library.zig");
+    return switch (library.backend) {
+        .none => unreachable,
+        else => @ptrCast(lib.handle),
+    };
+}
+
+fn Trampoline(comptime H: type) type {
+    return struct {
+        fn call(context: ?*anyopaque, name: [*:0]const u8) callconv(.c) ?Proc {
+            const held: *const H = @ptrCast(@alignCast(context.?));
+            return get(held.*, std.mem.span(name));
+        }
     };
 }
 
